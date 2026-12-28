@@ -1,4 +1,4 @@
-// ui.c - UI绘制函数（支持中文BCFNT字体）
+// ui.c - UI drawing functions (supports Chinese BCFNT fonts)
 #include "ui.h"
 #include "keyboard.h"
 #include "network.h"
@@ -7,18 +7,18 @@
 #include <math.h>
 #include <3ds/services/mcuhwc.h>
 
-// ========== BCFNT中文字体 ==========
+// ========== BCFNT Chinese font ==========
 static C2D_Font s_font = NULL;
 static C2D_TextBuf s_textBuf = NULL;
 #define UI_TEXTBUF_SIZE 8192
 
-// ========== 补充符号字体 ==========
+// ========== Supplementary symbol font ==========
 static C2D_Font s_symbolFont = NULL;
 static C2D_TextBuf s_symbolTextBuf = NULL;
 static int s_missingGlyphMain = -1;
 static int s_missingGlyphSym = -1;
 
-// ========== 图标纹理 ==========
+// ========== Icon textures ==========
 static C2D_SpriteSheet s_boltSheet = NULL;
 static C2D_Image s_boltIcon;
 static C2D_SpriteSheet s_wifiOnSheet = NULL;
@@ -69,7 +69,7 @@ void UI_FreeIcons(void)
 
 void UI_InitFont(void)
 {
-    // 尝试加载romfs中的中文字体
+    // Try to load the Chinese font from romfs
     s_font = C2D_FontLoad("romfs:/ui-menu-font.bcfnt");
     if (s_font)
     {
@@ -77,7 +77,7 @@ void UI_InitFont(void)
         if (s_textBuf)
         {
             C2D_FontSetFilter(s_font, GPU_LINEAR, GPU_LINEAR);
-            // 获取主字体的缺失字形索引（用一个肯定不存在的码点查询）
+            // Get the main font's missing-glyph index (query using a codepoint that definitely doesn't exist)
             s_missingGlyphMain = C2D_FontGlyphIndexFromCodePoint(s_font, 0xFFFE);
         }
         else
@@ -87,7 +87,7 @@ void UI_InitFont(void)
         }
     }
 
-    // 加载补充符号字体
+    // Load the supplementary symbol font
     s_symbolFont = C2D_FontLoad("romfs:/symbol-font.bcfnt");
     if (s_symbolFont)
     {
@@ -129,15 +129,15 @@ void UI_FiniFont(void)
     }
 }
 
-// 检查字体是否可用
+// Check whether the font is ready
 static bool FontReady(void)
 {
     return s_font != NULL && s_textBuf != NULL;
 }
 
-// ========== 多字体回退渲染 ==========
+// ========== Multi-font fallback rendering ==========
 
-// 解码一个UTF-8字符，返回码点，*len写入字节长度
+// Decode one UTF-8 character, return the codepoint, write the byte length to *len
 static u32 utf8_decode(const char* s, int* len)
 {
     const unsigned char* p = (const unsigned char*)s;
@@ -149,7 +149,7 @@ static u32 utf8_decode(const char* s, int* len)
     return *p;
 }
 
-// 检查主字体是否包含某码点
+// Check whether the main font contains a given codepoint
 static bool main_font_has(u32 cp)
 {
     if (!s_font) return false;
@@ -157,7 +157,7 @@ static bool main_font_has(u32 cp)
     return gi != s_missingGlyphMain;
 }
 
-// 检查符号字体是否包含某码点
+// Check whether the symbol font contains a given codepoint
 static bool symbol_font_has(u32 cp)
 {
     if (!s_symbolFont) return false;
@@ -165,7 +165,7 @@ static bool symbol_font_has(u32 cp)
     return gi != s_missingGlyphSym;
 }
 
-// 选择字体：0=主字体, 1=符号字体, -1=都没有
+// Select a font: 0=main font, 1=symbol font, -1=neither
 static int select_font(u32 cp)
 {
     if (main_font_has(cp)) return 0;
@@ -175,9 +175,9 @@ static int select_font(u32 cp)
 
 #define MAX_SEG_TEXT 512
 
-// 多字体绘制文本（核心函数）
-// drawX/drawY: 绘制起点; depth: 深度; scale: 缩放; color: 颜色
-// text: UTF-8文本; outWidth: 输出总宽度（可为NULL）
+// Multi-font text drawing (core function)
+// drawX/drawY: draw origin; depth: depth; scale: scale factor; color: color
+// text: UTF-8 text; outWidth: output total width (can be NULL)
 static void draw_text_fallback(float drawX, float drawY, float depth, float scale, u32 color, const char* text, float* outWidth)
 {
     if (!text || !*text) { if (outWidth) *outWidth = 0; return; }
@@ -185,9 +185,9 @@ static void draw_text_fallback(float drawX, float drawY, float depth, float scal
     float curX = drawX;
     char segBuf[MAX_SEG_TEXT];
     int segLen = 0;
-    int curFont = -1; // 当前段使用的字体
+    int curFont = -1; // Font used by the current segment
 
-    // 刷新当前段
+    // Flush the current segment
     #define FLUSH_SEGMENT() do { \
         if (segLen > 0) { \
             segBuf[segLen] = 0; \
@@ -221,7 +221,7 @@ static void draw_text_fallback(float drawX, float drawY, float depth, float scal
 
         int f = select_font(cp);
 
-        // 如果字体切换了，刷新当前段
+        // If the font changed, flush the current segment
         if (f != curFont && segLen > 0)
         {
             FLUSH_SEGMENT();
@@ -229,14 +229,14 @@ static void draw_text_fallback(float drawX, float drawY, float depth, float scal
 
         if (f < 0)
         {
-            // 两个字体都没有该字符，用主字体渲染（会显示缺失字形）
+            // Neither font has this character, render with the main font (will show a missing glyph)
             f = 0;
             if (f != curFont && segLen > 0) FLUSH_SEGMENT();
         }
 
         curFont = f;
 
-        // 添加字符到当前段
+        // Add the character to the current segment
         if (segLen + charLen < MAX_SEG_TEXT - 1)
         {
             memcpy(segBuf + segLen, p, charLen);
@@ -244,7 +244,7 @@ static void draw_text_fallback(float drawX, float drawY, float depth, float scal
         }
         else
         {
-            // 段缓冲区满，先刷新
+            // Segment buffer full, flush first
             FLUSH_SEGMENT();
             curFont = f;
             memcpy(segBuf, p, charLen);
@@ -261,7 +261,7 @@ static void draw_text_fallback(float drawX, float drawY, float depth, float scal
     if (outWidth) *outWidth = curX - drawX;
 }
 
-// 多字体测量文本宽度
+// Multi-font text width measurement
 static float measure_text_fallback(float scale, const char* text)
 {
     if (!text || !*text) return 0;
@@ -325,7 +325,7 @@ static float measure_text_fallback(float scale, const char* text)
     return totalW;
 }
 
-// 内置8x8 ASCII像素字体（标准font8x8，低位在左）
+// Built-in 8x8 ASCII bitmap font (standard font8x8, LSB on the left)
 const u8 font8x8[128][8] = {
     {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, // 0x00
     {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00},
@@ -359,7 +359,7 @@ const u8 font8x8[128][8] = {
     {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00},
     {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00},
     {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00},
-    {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, // 空格 0x20
+    {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, // space 0x20
     {0x18,0x3C,0x3C,0x18,0x18,0x00,0x18,0x00}, // !
     {0x36,0x36,0x00,0x00,0x00,0x00,0x00,0x00}, // "
     {0x36,0x36,0x7F,0x36,0x7F,0x36,0x36,0x00}, // #
@@ -457,7 +457,7 @@ const u8 font8x8[128][8] = {
     {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00},
 };
 
-// ========== 8x8点阵字体回退绘制 ==========
+// ========== 8x8 bitmap font fallback rendering ==========
 static void DrawTextBitmap(float x, float y, float scale, u32 color, const char* text)
 {
     float px = x;
@@ -489,57 +489,57 @@ static void DrawTextBitmap(float x, float y, float scale, u32 color, const char*
     }
 }
 
-// ========== 基础图形绘制 ==========
+// ========== Basic shape drawing ==========
 void UI_DrawRect(float x, float y, float w, float h, u32 color)
 {
     C2D_DrawRectSolid(x, y, 0.0f, w, h, color);
 }
 
-// 圆角矩形（半径4px）
+// Rounded rectangle (radius 4px)
 void UI_DrawRoundRectR(float x, float y, float w, float h, int r, u32 fillColor, u32 borderColor)
 {
     if (r < 1) r = 1;
     if (r * 2 > (int)w) r = (int)w / 2;
     if (r * 2 > (int)h) r = (int)h / 2;
 
-    // 填充主体
+    // Fill the main body
     C2D_DrawRectSolid(x + r, y, 0, w - 2*r, h, fillColor);
     C2D_DrawRectSolid(x, y + r, 0, w, h - 2*r, fillColor);
 
-    // 四个角填充（逐行用圆弧公式计算宽度）
+    // Fill the four corners (compute width per row using the circle equation)
     for (int dy = 0; dy < r; dy++)
     {
         int dx = (int)sqrtf((float)(r*r - (r-1-dy)*(r-1-dy)));
-        // 左上角
+        // Top-left corner
         C2D_DrawRectSolid(x + r - dx, y + dy, 0, dx, 1, fillColor);
-        // 右上角
+        // Top-right corner
         C2D_DrawRectSolid(x + w - r, y + dy, 0, dx, 1, fillColor);
-        // 左下角
+        // Bottom-left corner
         C2D_DrawRectSolid(x + r - dx, y + h - 1 - dy, 0, dx, 1, fillColor);
-        // 右下角
+        // Bottom-right corner
         C2D_DrawRectSolid(x + w - r, y + h - 1 - dy, 0, dx, 1, fillColor);
     }
 
-    // 边框
+    // Border
     if (borderColor != fillColor)
     {
-        // 上下边
+        // Top and bottom edges
         C2D_DrawRectSolid(x + r, y, 0, w - 2*r, 1, borderColor);
         C2D_DrawRectSolid(x + r, y + h - 1, 0, w - 2*r, 1, borderColor);
-        // 左右边
+        // Left and right edges
         C2D_DrawRectSolid(x, y + r, 0, 1, h - 2*r, borderColor);
         C2D_DrawRectSolid(x + w - 1, y + r, 0, 1, h - 2*r, borderColor);
-        // 四个角边框
+        // Four corner edges
         for (int dy = 0; dy < r; dy++)
         {
             int dx = (int)sqrtf((float)(r*r - (r-1-dy)*(r-1-dy)));
-            // 左上角外沿
+            // Top-left outer edge
             C2D_DrawRectSolid(x + r - dx, y + dy, 0, 1, 1, borderColor);
-            // 右上角外沿
+            // Top-right outer edge
             C2D_DrawRectSolid(x + w - r + dx - 1, y + dy, 0, 1, 1, borderColor);
-            // 左下角外沿
+            // Bottom-left outer edge
             C2D_DrawRectSolid(x + r - dx, y + h - 1 - dy, 0, 1, 1, borderColor);
-            // 右下角外沿
+            // Bottom-right outer edge
             C2D_DrawRectSolid(x + w - r + dx - 1, y + h - 1 - dy, 0, 1, 1, borderColor);
         }
     }
@@ -550,7 +550,7 @@ void UI_DrawRoundRect(float x, float y, float w, float h, u32 fillColor, u32 bor
     UI_DrawRoundRectR(x, y, w, h, 6, fillColor, borderColor);
 }
 
-// 按钮阴影（下方半透明黑色圆角）
+// Button shadow (semi-transparent black rounded rect below)
 void UI_DrawShadow(float x, float y, float w, float h, int r)
 {
     UI_DrawRoundRectR(x, y + 2, w, h, r, C2D_Color32(0, 0, 0, 35), C2D_Color32(0, 0, 0, 35));
@@ -570,9 +570,9 @@ void UI_DrawCircle(float x, float y, float r, u32 color)
     }
 }
 
-// ========== 文字绘制（支持中文） ==========
-// 注意：scale参数对于BCFNT字体是缩放因子，BCFNT自然高度约30px
-// scale=0.5 约15px高，scale=0.6 约18px，scale=0.7 约21px
+// ========== Text drawing (Chinese support) ==========
+// Note: for BCFNT fonts, scale is a multiplier; BCFNT natural height is about 30px
+// scale=0.5 is about 15px tall, scale=0.6 about 18px, scale=0.7 about 21px
 void UI_DrawText(float x, float y, float scale, u32 color, const char* text)
 {
     if (!text) return;
@@ -633,7 +633,7 @@ void UI_DrawTextCenterDepth(float x, float y, float depth, float scale, u32 colo
     }
 }
 
-// 在指定矩形内水平垂直居中绘制文字（y为矩形顶部，h为矩形高度）
+// Draw text centered horizontally and vertically within a rectangle (y is the rect's top, h is its height)
 void UI_DrawTextCenterInRect(float x, float y, float w, float h, float scale, u32 color, const char* text)
 {
     if (!text) return;
@@ -655,7 +655,7 @@ void UI_DrawTextCenterInRect(float x, float y, float w, float h, float scale, u3
     }
 }
 
-// 在指定矩形内水平垂直居中绘制文字（可指定depth）
+// Draw text centered within a rectangle (with specifiable depth)
 void UI_DrawTextCenterInRectDepth(float x, float y, float w, float h, float depth, float scale, u32 color, const char* text)
 {
     if (!text) return;
@@ -677,7 +677,7 @@ void UI_DrawTextCenterInRectDepth(float x, float y, float w, float h, float dept
     }
 }
 
-// 测量文字宽度
+// Measure text width
 float UI_MeasureText(float scale, const char* text)
 {
     if (!text) return 0;
@@ -688,7 +688,7 @@ float UI_MeasureText(float scale, const char* text)
     return (float)strlen(text) * 8 * scale;
 }
 
-// 截断文字到指定宽度，超出加省略号；bold通过偏移1px重绘模拟加粗
+// Truncate text to a given width, adding an ellipsis if it overflows; bold is simulated by redrawing offset by 1px
 void UI_DrawTextTruncated(float x, float y, float depth, float scale, u32 color, const char* text, float maxWidth, bool bold)
 {
     if (!text || !*text) return;
@@ -704,7 +704,7 @@ void UI_DrawTextTruncated(float x, float y, float depth, float scale, u32 color,
         }
         else
         {
-            // 逐字符缩短直到能放下 "文字…"
+            // Shorten character by character until "text…" fits
             char buf[256];
             int len = (int)strlen(text);
             if (len >= (int)sizeof(buf)) len = (int)sizeof(buf) - 1;
@@ -713,8 +713,9 @@ void UI_DrawTextTruncated(float x, float y, float depth, float scale, u32 color,
 
             while (len > 0)
             {
-                // 回退一个完整UTF-8字符：先退1字节，再跳过该字符剩余的续字节，
-                // 绝不能把一个多字节汉字切成半截（否则末尾会显示成问号）
+                // Step back one full UTF-8 character: back up 1 byte, then skip any remaining
+                // continuation bytes of that character — never cut a multi-byte CJK character in
+                // half (otherwise the tail would render as a question mark)
                 len--;
                 while (len > 0 && ((unsigned char)buf[len] & 0xC0) == 0x80)
                     len--;
@@ -738,8 +739,8 @@ void UI_DrawTextTruncated(float x, float y, float depth, float scale, u32 color,
     }
 }
 
-// 粗体居中文字（通过多次偏移绘制模拟粗体）
-// ========== 按钮 ==========
+// Bold centered text (bold simulated by drawing multiple offset passes)
+// ========== Buttons ==========
 void UI_DrawButton(float x, float y, float w, float h, const char* text, u32 bgColor, u32 borderColor)
 {
     UI_DrawShadow(x, y, w, h, 6);
@@ -753,28 +754,28 @@ void UI_DrawButtonDisabled(float x, float y, float w, float h, const char* text)
     UI_DrawTextCenter(x + w / 2, y + (h - 15) / 2 + 3, 0.5f, C2D_Color32(0x75, 0x75, 0x75, 0xFF), text);
 }
 
-// ========== 系统信息获取 ==========
-// 获取系统时间字符串 "M/D(周) HH:MM"
+// ========== System info retrieval ==========
+// Get the system time string "M/D(Weekday) HH:MM"
 static void GetTimeString(char* buf, size_t bufSize)
 {
     time_t now = time(NULL);
     struct tm tm;
     localtime_r(&now, &tm);
 
-    const char* weekdays[] = {"日", "一", "二", "三", "四", "五", "六"};
+    const char* weekdays[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
     snprintf(buf, bufSize, "%d/%d(%s) %02d:%02d",
         tm.tm_mon + 1, tm.tm_mday, weekdays[tm.tm_wday],
         tm.tm_hour, tm.tm_min);
 }
 
-// 获取电量百分比
+// Get the battery percentage
 static int GetBatteryPercent(void)
 {
     u8 level = 100;
     Result rc = MCUHWC_GetBatteryLevel(&level);
     if (R_SUCCEEDED(rc))
     {
-        // MCUHWC_GetBatteryLevel 直接返回 0-100 的百分比
+        // MCUHWC_GetBatteryLevel returns a 0-100 percentage directly
         if (level > 100) level = 100;
         return (int)level;
     }
@@ -782,22 +783,22 @@ static int GetBatteryPercent(void)
 }
 
 
-// ========== 状态栏 ==========
+// ========== Status bar ==========
 void UI_DrawStatusBarTop(void)
 {
-    // 统一状态栏 34px高 背景#ede6b0（比页面背景稍深）
+    // Shared status bar, 34px tall, background #ede6b0 (slightly darker than the page background)
     u32 barBg = C2D_Color32(0xED, 0xE6, 0xB0, 0xFF);
     u32 barText = C2D_Color32(0x44, 0x44, 0x44, 0xFF);
     C2D_DrawRectSolid(0, 0, 0, SCREEN_TOP_W, 34, barBg);
 
-    // 底部投影（悬浮效果）
+    // Bottom shadow (floating effect)
     C2D_DrawRectSolid(0, 34, 0, SCREEN_TOP_W, 1, C2D_Color32(0x00, 0x00, 0x00, 0x30));
     C2D_DrawRectSolid(0, 35, 0, SCREEN_TOP_W, 1, C2D_Color32(0x00, 0x00, 0x00, 0x18));
     C2D_DrawRectSolid(0, 36, 0, SCREEN_TOP_W, 1, C2D_Color32(0x00, 0x00, 0x00, 0x0A));
 
-    // 左侧：网络状态图标 + 简洁文字
+    // Left side: network status icon + short text
     bool wifiConnected = Network_CheckConnection();
-    const char* wifiText = wifiConnected ? "在线" : "离线";
+    const char* wifiText = wifiConnected ? "Online" : "Offline";
     float wifiIconSize = 20.0f;
     float wifiIconScale = wifiIconSize / 32.0f;
     float wifiIconY = 5.0f;
@@ -807,12 +808,12 @@ void UI_DrawStatusBarTop(void)
         C2D_DrawImageAt(s_wifiOffIcon, 4, wifiIconY, 0.5f, NULL, wifiIconScale, wifiIconScale);
     UI_DrawText(4 + wifiIconSize + 4, 8, 0.5f, barText, wifiText);
 
-    // 右侧：闪电图标 + 电量百分比
+    // Right side: bolt icon + battery percentage
     int bat = GetBatteryPercent();
     char batStr[8];
     snprintf(batStr, sizeof(batStr), "%d%%", bat);
     float batW = UI_MeasureText(0.6f, batStr);
-    // 闪电图标（用户提供的图片，14px高）
+    // Bolt icon (user-provided image, 14px tall)
     float boltScale = 14.0f / 32.0f;
     float boltSize = 14.0f;
     float boltX = SCREEN_TOP_W - batW - 8 - 4 - boltSize;
@@ -821,7 +822,7 @@ void UI_DrawStatusBarTop(void)
         C2D_DrawImageAt(s_boltIcon, boltX, boltY, 0.5f, NULL, boltScale, boltScale);
     UI_DrawText(SCREEN_TOP_W - batW - 8, 8, 0.6f, barText, batStr);
 
-    // 时间（在闪电左侧）
+    // Time (to the left of the bolt icon)
     char timeStr[32];
     GetTimeString(timeStr, sizeof(timeStr));
     float tw = UI_MeasureText(0.6f, timeStr);
@@ -830,6 +831,6 @@ void UI_DrawStatusBarTop(void)
 
 void UI_DrawStatusBarMain(void)
 {
-    // 统一使用同一个状态栏
+    // Uses the same shared status bar
     UI_DrawStatusBarTop();
 }
