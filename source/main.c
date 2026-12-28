@@ -1,4 +1,4 @@
-// main.c - 主程序入口
+// main.c - Program entry point
 #include "common.h"
 #include "ui.h"
 #include "keyboard.h"
@@ -16,35 +16,35 @@ u32 g_kUp = 0;
 
 int main(void)
 {
-    // 初始化图形（必须最先做，否则无法渲染）
+    // Initialize graphics (must be first, otherwise rendering is impossible)
     gfxInitDefault();
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
     C2D_Init(C2D_DEFAULT_MAX_OBJECTS);
     C2D_Prepare();
 
-    // 创建渲染目标
+    // Create render targets
     topTarget = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
     botTarget = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
 
-    // 初始化系统服务
-    cfguInit();       // 系统配置
-    mcuHwcInit();     // MCU硬件（电量检测）
-    Result romfsRes = romfsInit();  // romfs文件系统（字体等资源）
+    // Initialize system services
+    cfguInit();       // System configuration
+    mcuHwcInit();     // MCU hardware (battery level)
+    Result romfsRes = romfsInit();  // romfs filesystem (fonts and other assets)
     if (R_FAILED(romfsRes))
     {
-        // romfs挂载失败不退出程序，UI层会使用备用位图字体并跳过图标绘制
-        // 常见原因：3dsx文件中未正确嵌入RomFS
+        // Don't exit if romfs mount fails; the UI layer falls back to a bitmap font and skips icon drawing
+        // Common cause: RomFS not properly embedded in the 3dsx file
     }
 
-    // 加载中文字体（BCFNT）
+    // Load the Chinese font (BCFNT)
     UI_InitFont();
     UI_LoadIcons();
 
-    // 初始化键盘和邮件模块（网络和账户在加载页中初始化）
+    // Initialize the keyboard and email modules (network and accounts are initialized on the loading page)
     Email_Init();
     Keyboard_Init();
 
-    // 初始化应用状态
+    // Initialize app state
     memset(&g_app, 0, sizeof(AppState));
     g_app.currentPage = PAGE_LOAD;
     g_app.loadProgress = 0;
@@ -60,7 +60,7 @@ int main(void)
     g_app.notifEnabled = true;
     g_app.notifSound = true;
     g_app.notifLED = true;
-    g_app.autoCheckInterval = 2;  // 默认15分钟
+    g_app.autoCheckInterval = 2;  // Default: 15 minutes
     g_app.fetchingMails = false;
     g_app.fetchFinished = false;
     g_app.fetchSuccess = false;
@@ -74,15 +74,15 @@ int main(void)
     g_app.uidListAccount = -1;
     g_app.lastTotalMails = 0;
     g_app.lastAutoCheckFrame = 0;
-    g_app.needRefresh = true;  // 开启软件时强制检测新邮件
+    g_app.needRefresh = true;  // Force a check for new mail on startup
 
-    // 从SD卡加载用户设置（覆盖默认值）
+    // Load user settings from SD card (overrides defaults)
     Settings_Load();
 
-    int prevPage = PAGE_LOAD;  // 上一帧页面，用于防止页面跳转误触
-    bool touchWasDown = false;  // 上一帧触摸是否按下
+    int prevPage = PAGE_LOAD;  // Previous frame's page, used to prevent accidental page-switch taps
+    bool touchWasDown = false;  // Whether touch was held down on the previous frame
 
-    // 主循环
+    // Main loop
     while (aptMainLoop())
     {
         hidScanInput();
@@ -90,7 +90,7 @@ int main(void)
         u32 kHeld = hidKeysHeld();
         g_kUp = hidKeysUp();
 
-        // 左摇杆方向映射到十字键
+        // Map the left analog stick direction to the D-pad
         if (kDown & KEY_CPAD_UP)    kDown |= KEY_DUP;
         if (kDown & KEY_CPAD_DOWN)  kDown |= KEY_DDOWN;
         if (kDown & KEY_CPAD_LEFT)  kDown |= KEY_DLEFT;
@@ -101,12 +101,12 @@ int main(void)
 
         g_app.frameCount++;
 
-        // START退出（键盘激活时START用于确认输入，不退出）
+        // START exits (while the keyboard is active, START confirms input instead of exiting)
         if ((kDown & KEY_START) && !g_app.keyboardActive) break;
 
-        // 防止页面跳转误触：
-        // 1. 如果本帧页面刚切换，屏蔽触摸
-        // 2. 如果触摸还没松开（从上个页面按住过来），屏蔽触摸
+        // Prevent accidental touches on page switch:
+        // 1. If the page just switched this frame, block touch input
+        // 2. If touch hasn't been released yet (held over from the previous page), block touch input
         bool touchDown = (kHeld & KEY_TOUCH) != 0;
         if (g_app.currentPage != prevPage || (touchWasDown && !(kDown & KEY_TOUCH)))
         {
@@ -114,17 +114,17 @@ int main(void)
             touch.px = 0;
             touch.py = 0;
         }
-        // 页面切换后需要等触摸松开才能再次响应
+        // After a page switch, wait for touch release before responding again
         if (g_app.currentPage != prevPage)
         {
             touchWasDown = true;
-            g_app.focusActive = false;  // 新页面不默认选中
+            g_app.focusActive = false;  // New page has no default selection
         }
         else
             touchWasDown = touchDown;
         prevPage = g_app.currentPage;
 
-        // 页面更新
+        // Page update
         switch (g_app.currentPage)
         {
             case PAGE_LOAD:
@@ -165,10 +165,10 @@ int main(void)
                 break;
         }
 
-        // 渲染帧
+        // Render frame
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
 
-        // 调用各页面Draw
+        // Call each page's Draw function
         switch (g_app.currentPage)
         {
             case PAGE_LOAD: Page_LoadDraw(); break;
@@ -188,7 +188,7 @@ int main(void)
         C3D_FrameEnd(0);
     }
 
-    // 退出前保存邮件缓存到SD卡
+    // Save email cache to SD card before exiting
     if (g_app.accountCount > 0 && g_app.emailCount > 0)
     {
         int accIdx = -1;
@@ -230,7 +230,7 @@ int main(void)
         }
     }
 
-    // 清理
+    // Cleanup
     Network_Shutdown();
     UI_FreeIcons();
     UI_FiniFont();
