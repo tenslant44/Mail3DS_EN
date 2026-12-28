@@ -1,4 +1,4 @@
-// accounts.c - 账户管理
+// accounts.c - Account management
 #include "accounts.h"
 #include "cache.h"
 #include <stdio.h>
@@ -8,7 +8,7 @@
 #define SETTINGS_PATH "sdmc:/3ds/Mail3DS/settings.ini"
 #define CONFIG_VERSION 2
 
-// 简单XOR加密密钥（存储时混淆授权码，非强加密）
+// Simple XOR encryption key (obfuscates the stored auth code at rest, not strong encryption)
 static const u8 XOR_KEY[] = {0x3D, 0x53, 0x45, 0x6D, 0x61, 0x69, 0x6C, 0x32, 0x30, 0x32, 0x34, 0x21};
 
 static void xor_encrypt(char* data, int len)
@@ -107,10 +107,10 @@ bool Accounts_Add(const char* email, const char* password)
 
     g_app.accountCount = Accounts_GetCount();
 
-    // 保存到文件
+    // Save to file
     Accounts_SaveConfig();
 
-    // 创建该账户的缓存目录结构
+    // Create the cache directory structure for this account
     Cache_InitAccount(email);
 
     return true;
@@ -126,13 +126,13 @@ void Accounts_Remove(int index)
     Accounts_SaveConfig();
 }
 
-// 从SD卡加载账户配置
+// Load account config from SD card
 bool Accounts_LoadConfig(void)
 {
     FILE* f = fopen(CONFIG_PATH, "rb");
     if (!f) return false;
 
-    // 读取魔数验证
+    // Read and verify magic number
     char magic[4];
     if (fread(magic, 1, 4, f) != 4) { fclose(f); return false; }
     if (magic[0] != 'M' || magic[1] != '3' || magic[2] != 'D' || magic[3] != 'S')
@@ -141,39 +141,39 @@ bool Accounts_LoadConfig(void)
         return false;
     }
 
-    // 读取版本
+    // Read version
     u8 version;
     if (fread(&version, 1, 1, f) != 1) { fclose(f); return false; }
 
-    // 读取账户数量
+    // Read account count
     u8 count;
     if (fread(&count, 1, 1, f) != 1) { fclose(f); return false; }
 
-    // 读取每个账户
+    // Read each account
     for (int i = 0; i < count && i < MAX_ACCOUNTS; i++)
     {
         Account acc;
         memset(&acc, 0, sizeof(acc));
 
-        // added标志
+        // added flag
         u8 added;
         if (fread(&added, 1, 1, f) != 1) break;
         acc.added = (added != 0);
 
         if (acc.added)
         {
-            // 邮箱
+            // Email
             u8 len;
             if (fread(&len, 1, 1, f) != 1) break;
             if (len > 0 && len < sizeof(acc.email))
                 fread(acc.email, 1, len, f);
-            // 密码
+            // Password
             if (fread(&len, 1, 1, f) != 1) break;
             if (len > 0 && len < sizeof(acc.password))
             {
                 fread(acc.password, 1, len, f);
                 acc.password[len] = 0;
-                // v2及以上版本密码是加密的，需要解密
+                // v2+ passwords are encrypted, need to decrypt
                 if (version >= CONFIG_VERSION)
                     xor_encrypt(acc.password, len);
             }
@@ -193,22 +193,22 @@ bool Accounts_LoadConfig(void)
     return true;
 }
 
-// 保存账户配置到SD卡
+// Save account config to SD card
 bool Accounts_SaveConfig(void)
 {
     FILE* f = fopen(CONFIG_PATH, "wb");
     if (!f) return false;
 
-    // 魔数 "M3DS"
+    // Magic number "M3DS"
     fwrite("M3DS", 1, 4, f);
-    // 版本
+    // Version
     u8 version = CONFIG_VERSION;
     fwrite(&version, 1, 1, f);
-    // 账户数量
+    // Account count
     u8 count = MAX_ACCOUNTS;
     fwrite(&count, 1, 1, f);
 
-    // 写入每个账户
+    // Write each account
     for (int i = 0; i < MAX_ACCOUNTS; i++)
     {
         Account* acc = &g_app.accounts[i];
@@ -218,11 +218,11 @@ bool Accounts_SaveConfig(void)
         if (acc->added)
         {
             u8 len;
-            // 邮箱（明文）
+            // Email (plaintext)
             len = (u8)strlen(acc->email);
             fwrite(&len, 1, 1, f);
             fwrite(acc->email, 1, len, f);
-            // 密码（XOR加密后保存）
+            // Password (saved XOR-encrypted)
             char encPass[128];
             int passLen = (int)strlen(acc->password);
             strncpy(encPass, acc->password, sizeof(encPass) - 1);
@@ -238,18 +238,18 @@ bool Accounts_SaveConfig(void)
     return true;
 }
 
-// ========== 设置持久化 ==========
+// ========== Settings persistence ==========
 
-// 从SD卡加载设置，覆盖默认值
+// Load settings from SD card, overriding defaults
 void Settings_Load(void)
 {
     FILE* f = fopen(SETTINGS_PATH, "r");
-    if (!f) return; // 文件不存在，保持默认值
+    if (!f) return; // File doesn't exist, keep defaults
 
     char line[256];
     while (fgets(line, sizeof(line), f))
     {
-        // 去除行尾换行
+        // Strip trailing newline
         int len = (int)strlen(line);
         while (len > 0 && (line[len-1] == '\r' || line[len-1] == '\n'))
             line[--len] = 0;
@@ -263,7 +263,7 @@ void Settings_Load(void)
         if (strcmp(key, "emailsPerPage") == 0)
         {
             int v = atoi(val);
-            // 只允许合法值：7/10/15/20
+            // Only allow valid values: 7/10/15/20
             if (v == 7 || v == 10 || v == 15 || v == 20)
                 g_app.emailsPerPage = v;
         }
@@ -283,10 +283,10 @@ void Settings_Load(void)
     fclose(f);
 }
 
-// 保存设置到SD卡
+// Save settings to SD card
 void Settings_Save(void)
 {
-    // 确保目录存在
+    // Ensure directory exists
     mkdir("sdmc:/3ds", 0777);
     mkdir("sdmc:/3ds/Mail3DS", 0777);
 
