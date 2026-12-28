@@ -1,6 +1,6 @@
-// cache.c - 本地缓存管理
-// header_cache/<UID>.hdr  — 邮件基础信息（JSON格式）
-// body_cache/<UID>.txt    — 邮件正文（纯文本）
+// cache.c - Local cache management
+// header_cache/<UID>.hdr  — basic email info (JSON format)
+// body_cache/<UID>.txt    — email body (plain text)
 #include "cache.h"
 #include "cJSON.h"
 #include <sys/stat.h>
@@ -13,7 +13,7 @@
 #include <string.h>
 #include <time.h>
 
-// ========== 辅助函数 ==========
+// ========== Helper functions ==========
 
 static int mkdir_recursive(const char* path)
 {
@@ -33,7 +33,7 @@ static int mkdir_recursive(const char* path)
 
 void Cache_Log(const char* fmt, ...)
 {
-    // 发布版本禁用SD卡日志写入以提升速度
+    // SD card log writes are disabled in release builds for speed
     (void)fmt;
 }
 
@@ -72,24 +72,24 @@ static int write_file_atomic(const char* path, const char* data, int len)
     return 0;
 }
 
-// ========== 路径 ==========
+// ========== Paths ==========
 
-// account_map.ini 路径
+// account_map.ini path
 static void get_map_path(char* out, int outSize)
 {
     snprintf(out, outSize, "sdmc:/3ds/Mail3DS/account_map.ini");
 }
 
-// 从 account_map.ini 查找 email 对应的序号，找不到则分配新序号并写入
+// Look up the index for an email in account_map.ini; if not found, assign a new index and write it
 static int get_account_index(const char* email)
 {
     char mapPath[256];
     get_map_path(mapPath, sizeof(mapPath));
 
-    // 确保根目录存在
+    // Ensure root directory exists
     mkdir_recursive("sdmc:/3ds/Mail3DS");
 
-    // 读取现有映射
+    // Read existing mapping
     FILE* fp = fopen(mapPath, "r");
     if (fp)
     {
@@ -97,7 +97,7 @@ static int get_account_index(const char* email)
         int maxIdx = -1;
         while (fgets(line, sizeof(line), fp))
         {
-            // 格式：account_N=email@example.com
+            // Format: account_N=email@example.com
             int idx;
             char addr[256];
             if (sscanf(line, "account_%d=%255s", &idx, addr) == 2)
@@ -112,12 +112,12 @@ static int get_account_index(const char* email)
         }
         fclose(fp);
 
-        // 没找到，分配新序号，追加写入
+        // Not found, assign a new index and append it
         int newIdx = maxIdx + 1;
         fp = fopen(mapPath, "a");
         if (fp)
         {
-            // 检查文件末尾是否有换行符，没有则先补一个
+            // Check whether the file ends with a newline; add one first if not
             fseek(fp, 0, SEEK_END);
             long fsize = ftell(fp);
             if (fsize > 0)
@@ -133,7 +133,7 @@ static int get_account_index(const char* email)
         return newIdx;
     }
 
-    // 文件不存在，创建并写入第一个映射
+    // File doesn't exist, create it and write the first mapping
     fp = fopen(mapPath, "w");
     if (fp)
     {
@@ -156,7 +156,7 @@ static void get_header_path(const char* email, u32 uid, char* out, int outSize)
     snprintf(out, outSize, "%s/header_cache/%lu.hdr", base, (unsigned long)uid);
 }
 
-// 正文缓存目录：body_cache/<UID>/
+// Body cache directory: body_cache/<UID>/
 static void get_body_dir(const char* email, u32 uid, char* out, int outSize)
 {
     char base[256];
@@ -185,10 +185,10 @@ static void get_html_path(const char* email, u32 uid, char* out, int outSize)
     snprintf(out, outSize, "%s/body_html.html", dir);
 }
 
-// 前向声明
+// Forward declaration
 static void dir_clear_files(const char* path);
 
-// ========== 初始化 ==========
+// ========== Initialization ==========
 
 int Cache_InitAccount(const char* email)
 {
@@ -208,11 +208,11 @@ int Cache_InitAccount(const char* email)
     return 0;
 }
 
-// ========== 邮件基础信息（JSON） ==========
+// ========== Basic email info (JSON) ==========
 
 int Cache_SaveHeader(const char* email, const CacheEntry* entry)
 {
-    // 确保目录存在
+    // Ensure directory exists
     char base[256];
     Cache_GetAccountPath(email, base, sizeof(base));
     mkdir_recursive(base);
@@ -313,11 +313,11 @@ int Cache_LoadHeader(const char* email, u32 uid, CacheEntry* out)
     return 0;
 }
 
-// ========== 邮件正文（纯文本） ==========
+// ========== Email body (plain text) ==========
 
 int Cache_SaveBody(const char* email, u32 uid, const char* body, int bodyLen)
 {
-    // 构造简化版元数据
+    // Build simplified metadata
     BodyMeta meta;
     memset(&meta, 0, sizeof(meta));
     meta.magic = BODY_META_MAGIC;
@@ -336,12 +336,12 @@ int Cache_SaveBodyEx(const char* email, u32 uid, const BodyMeta* meta,
 {
     if (!meta) return -1;
 
-    // 创建 body_cache/<UID>/ 目录
+    // Create body_cache/<UID>/ directory
     char dir[512];
     get_body_dir(email, uid, dir, sizeof(dir));
     mkdir_recursive(dir);
 
-    // 写 meta.dat
+    // Write meta.dat
     char metaPath[512];
     get_meta_path(email, uid, metaPath, sizeof(metaPath));
     int ret = write_file_atomic(metaPath, (const char*)meta, sizeof(BodyMeta));
@@ -351,7 +351,7 @@ int Cache_SaveBodyEx(const char* email, u32 uid, const BodyMeta* meta,
         return ret;
     }
 
-    // 写 body_plain.txt
+    // Write body_plain.txt
     if (plainBody && meta->plain_size > 0)
     {
         char plainPath[512];
@@ -364,7 +364,7 @@ int Cache_SaveBodyEx(const char* email, u32 uid, const BodyMeta* meta,
         }
     }
 
-    // 写 body_html.html（如果有）
+    // Write body_html.html (if present)
     if (htmlBody && meta->html_size > 0)
     {
         char htmlPath[512];
@@ -399,7 +399,7 @@ int Cache_LoadBodyMeta(const char* email, u32 uid, BodyMeta* outMeta)
     if (rd != sizeof(BodyMeta) || meta.magic != BODY_META_MAGIC)
     {
         Cache_Log("LoadBodyMeta: invalid magic or size uid=%lu", (unsigned long)uid);
-        // 缓存失效，删除目录
+        // Cache is invalid, delete the directory
         char dir[512];
         get_body_dir(email, uid, dir, sizeof(dir));
         dir_clear_files(dir);
@@ -413,12 +413,12 @@ int Cache_LoadBodyMeta(const char* email, u32 uid, BodyMeta* outMeta)
 
 char* Cache_LoadBody(const char* email, u32 uid)
 {
-    // 先校验 meta.dat
+    // Validate meta.dat first
     BodyMeta meta;
     if (Cache_LoadBodyMeta(email, uid, &meta) != 0)
         return NULL;
 
-    // 优先读 HTML（阶段二使用），阶段一读 plain
+    // Prefer HTML (used in phase two), phase one reads plain text
     char path[512];
     if (meta.html_size > 0)
     {
@@ -431,7 +431,7 @@ char* Cache_LoadBody(const char* email, u32 uid)
     return read_file_all(path, NULL);
 }
 
-// 只加载纯文本正文（不加载HTML）
+// Load only the plain-text body (does not load HTML)
 char* Cache_LoadBodyPlain(const char* email, u32 uid)
 {
     BodyMeta meta;
@@ -442,7 +442,7 @@ char* Cache_LoadBodyPlain(const char* email, u32 uid)
     return read_file_all(path, NULL);
 }
 
-// 递归计算目录下所有文件大小（字节）
+// Recursively compute the total size (in bytes) of all files under a directory
 static long long dir_size_recursive(const char* path)
 {
     long long total = 0;
@@ -468,7 +468,7 @@ static long long dir_size_recursive(const char* path)
     return total;
 }
 
-// 递归删除目录下所有文件（保留目录本身）
+// Recursively delete all files under a directory (keeps the directory itself)
 static void dir_clear_files(const char* path)
 {
     DIR* d = opendir(path);
@@ -497,7 +497,7 @@ static void dir_clear_files(const char* path)
     closedir(d);
 }
 
-static float s_cachedTotalSizeMB = -1.0f; // -1表示需要重新计算
+static float s_cachedTotalSizeMB = -1.0f; // -1 means needs recalculation
 
 void Cache_RefreshTotalSize(void)
 {
@@ -557,7 +557,7 @@ void Cache_ClearAll(void)
     {
         if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
             continue;
-        // 只处理账户文件夹（account_开头）
+        // Only process account folders (starting with "account_")
         if (strncmp(ent->d_name, "account_", 8) != 0)
             continue;
         char acctDir[512];
@@ -576,7 +576,7 @@ void Cache_ClearAll(void)
     Cache_Log("Cache_ClearAll: done");
 }
 
-// 保存账户UID列表到本地文件
+// Save the account's UID list to a local file
 int Cache_SaveUidList(const char* email, const u32* uids, int count)
 {
     if (!email || !uids || count <= 0) return -1;
@@ -585,21 +585,21 @@ int Cache_SaveUidList(const char* email, const u32* uids, int count)
     char path[512];
     snprintf(path, sizeof(path), "%s/uid_list.dat", base);
 
-    // 确保目录存在
+    // Ensure directory exists
     mkdir(base, 0777);
 
     FILE* f = fopen(path, "wb");
     if (!f) return -1;
 
-    // 先写临时文件再重命名，防止写入中断损坏
+    // Write a temp file first, then rename, to avoid corruption on interrupted writes
     char tmpPath[512];
     snprintf(tmpPath, sizeof(tmpPath), "%s.tmp", path);
     fclose(f);
     f = fopen(tmpPath, "wb");
     if (!f) return -1;
 
-    // 格式：4字节魔数 + 4字节数量 + 4字节*count
-    // 魔数 "UID2" 表示按日期排序的UID列表（旧版"UID1"按UID排序，已废弃）
+    // Format: 4-byte magic + 4-byte count + 4 bytes * count
+    // Magic "UID2" means a UID list sorted by date (old "UID1" sorted by UID is deprecated)
     u32 magic = 0x55494432; // "UID2"
     fwrite(&magic, 4, 1, f);
     fwrite(&count, 4, 1, f);
@@ -611,7 +611,7 @@ int Cache_SaveUidList(const char* email, const u32* uids, int count)
     return 0;
 }
 
-// 从本地文件加载账户UID列表
+// Load the account's UID list from a local file
 int Cache_LoadUidList(const char* email, u32* uids, int outCap)
 {
     if (!email || !uids || outCap <= 0) return -1;
@@ -639,7 +639,7 @@ int Cache_LoadUidList(const char* email, u32* uids, int outCap)
 
     if (count > outCap)
     {
-        // 缓冲区不够，需要扩容
+        // Buffer too small, needs to be resized
         fclose(f);
         return -1;
     }
