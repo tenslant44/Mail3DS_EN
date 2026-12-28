@@ -1,37 +1,37 @@
-// keyboard.c - 自定义软键盘（支持中文拼音输入）
+// keyboard.c - Custom soft keyboard (supports Chinese pinyin input)
 #include "keyboard.h"
 #include "ui.h"
 #include "ime_pinyin.h"
 #include <stdio.h>
 #include <string.h>
 
-// ========== 拼音输入法全局 ==========
+// ========== Pinyin IME globals ==========
 static PinyinIme* s_pinyin = NULL;
-static int s_candidateIndex = 0;  // 当前选中的候选词索引
-static int s_candidatePage = 0;   // 候选词翻页
-static bool s_multiline = false;  // 多行模式
+static int s_candidateIndex = 0;  // Currently selected candidate index
+static int s_candidatePage = 0;   // Candidate paging
+static bool s_multiline = false;  // Multiline mode
 
-// ========== 键盘布局常量 ==========
-// 多行模式下的Y偏移
+// ========== Keyboard layout constants ==========
+// Y offset in multiline mode
 #define KB_MULTI_OFFSET  24
-// 候选词栏
+// Candidate bar
 #define KB_CAND_Y       0
 #define KB_CAND_H       32
-// 输入显示区
+// Input display area
 #define KB_INPUT_Y      35
 #define KB_INPUT_H      28
-#define KB_INPUT_H_MULTI 52  // 多行模式输入区高度
-// 三行字母键
+#define KB_INPUT_H_MULTI 52  // Input area height in multiline mode
+// Three rows of letter keys
 #define KB_KEY_W        29
 #define KB_KEY_H        30
 #define KB_KEY_STEP     31
 #define KB_ROW1_Y       68
 #define KB_ROW2_Y       102
 #define KB_ROW3_Y       136
-// 删除键
+// Delete key
 #define KB_DEL_X        270
 #define KB_DEL_W        46
-// 底部功能键
+// Bottom function keys
 #define KB_ACTION_Y     172
 #define KB_ACTION_H     35
 #define KB_BTN_LANG_X   5
@@ -45,7 +45,7 @@ static bool s_multiline = false;  // 多行模式
 #define KB_BTN_OK_X     240
 #define KB_BTN_OK_W     75
 
-// 动态获取Y坐标（多行模式下移）
+// Dynamically get the Y coordinate (shifted down in multiline mode)
 static inline int KB_Y(int baseY)
 {
     return s_multiline ? baseY + KB_MULTI_OFFSET : baseY;
@@ -55,7 +55,7 @@ static inline int KB_INPUT_H_ACTUAL(void)
     return s_multiline ? KB_INPUT_H_MULTI : KB_INPUT_H;
 }
 
-// ========== 键位定义 ==========
+// ========== Key layout definitions ==========
 static const char* kb_lower[] = {
     "qwertyuiop",
     "asdfghjkl",
@@ -80,12 +80,12 @@ static const char* const* GetCurrentLayout(void)
     {
         case KB_UPPER: return kb_upper;
         case KB_SYMBOL: return kb_symbol;
-        case KB_PINYIN: return kb_lower;  // 拼音模式用小写字母
+        case KB_PINYIN: return kb_lower;  // Pinyin mode uses lowercase letters
         default: return kb_lower;
     }
 }
 
-// ========== 初始化 ==========
+// ========== Initialization ==========
 void Keyboard_Init(void)
 {
     g_app.keyboardActive = false;
@@ -95,7 +95,7 @@ void Keyboard_Init(void)
     g_app.kbMaxLen = 256;
     g_app.kbIsPassword = false;
 
-    // 加载拼音字典
+    // Load the pinyin dictionary
     s_pinyin = ime_create("romfs:/pinyin_dict.bin");
     s_candidateIndex = 0;
     s_candidatePage = 0;
@@ -120,7 +120,7 @@ void Keyboard_Open(const char* initialText, int maxLen, bool isPassword, bool is
     }
     g_app.kbCursor = strlen(g_app.kbBuffer);
 
-    // 清空拼音状态
+    // Clear the pinyin state
     if (s_pinyin) ime_clear(s_pinyin);
     s_candidateIndex = 0;
     s_candidatePage = 0;
@@ -142,7 +142,7 @@ const char* Keyboard_GetText(void)
     return g_app.kbBuffer;
 }
 
-// ========== 文本操作 ==========
+// ========== Text operations ==========
 static void InsertUTF8(const char* str)
 {
     int len = strlen(g_app.kbBuffer);
@@ -178,7 +178,7 @@ static void ClearAll(void)
     g_app.kbCursor = 0;
 }
 
-// ========== 按键绘制 ==========
+// ========== Key drawing ==========
 static void DrawKey(float x, float y, float w, float h, const char* label, bool accent, bool func)
 {
     u32 borderColor = accent ? COLOR_BLUE_DARK : (func ? COLOR_BTN_GRAY_DARK : COLOR_BORDER_GRAY);
@@ -195,13 +195,13 @@ static void DrawKey(float x, float y, float w, float h, const char* label, bool 
     }
 }
 
-// ========== 碰撞检测 ==========
+// ========== Hit testing ==========
 static bool Hit(float x, float y, float w, float h, int px, int py)
 {
     return px >= (int)x && px < (int)(x + w) && py >= (int)y && py < (int)(y + h);
 }
 
-// ========== 提交候选词 ==========
+// ========== Commit a candidate ==========
 static void CommitCandidate(int index)
 {
     if (!s_pinyin) return;
@@ -214,14 +214,14 @@ static void CommitCandidate(int index)
     s_candidatePage = 0;
 }
 
-// ========== 物理按键处理 ==========
+// ========== Physical button handling ==========
 bool Keyboard_HandleInput(u32 kDown, u32 kHeld)
 {
     if (!g_app.keyboardActive) return false;
 
     bool pinyinActive = (g_app.kbMode == KB_PINYIN && s_pinyin && ime_active(s_pinyin));
 
-    // B键：拼音模式下先退格拼音，否则退格文本
+    // B button: in pinyin mode, backspace the pinyin first, otherwise backspace the text
     if (kHeld & KEY_B)
     {
         if (pinyinActive)
@@ -236,7 +236,7 @@ bool Keyboard_HandleInput(u32 kDown, u32 kHeld)
         }
     }
 
-    // Y键：切换模式（小写→大写→符号→拼音→小写）
+    // Y button: switch mode (lowercase -> uppercase -> symbols -> pinyin -> lowercase)
     if (kDown & KEY_Y)
     {
         if (g_app.kbMode == KB_LOWER) g_app.kbMode = KB_UPPER;
@@ -248,7 +248,7 @@ bool Keyboard_HandleInput(u32 kDown, u32 kHeld)
         s_candidatePage = 0;
     }
 
-    // X键：清空
+    // X button: clear
     if (kDown & KEY_X)
     {
         if (pinyinActive)
@@ -263,7 +263,7 @@ bool Keyboard_HandleInput(u32 kDown, u32 kHeld)
         }
     }
 
-    // 左右：拼音模式下选择候选词，否则移动光标
+    // Left/Right: select a candidate in pinyin mode, otherwise move the cursor
     if (pinyinActive)
     {
         if (kDown & KEY_LEFT)
@@ -275,10 +275,10 @@ bool Keyboard_HandleInput(u32 kDown, u32 kHeld)
             int count = ime_candidate_count(s_pinyin);
             if (s_candidateIndex < count - 1) s_candidateIndex++;
         }
-        // 上下翻页
+        // Page up/down
         if (kDown & KEY_UP)
         {
-            // 上翻页（暂不实现复杂翻页，直接跳到开头）
+            // Page up (complex paging not implemented yet, jump straight to the start)
             s_candidateIndex = 0;
         }
         if (kDown & KEY_DOWN)
@@ -286,7 +286,7 @@ bool Keyboard_HandleInput(u32 kDown, u32 kHeld)
             int count = ime_candidate_count(s_pinyin);
             if (count > 0) s_candidateIndex = count - 1;
         }
-        // A键：提交候选词
+        // A button: commit the candidate
         if (kDown & KEY_A)
         {
             CommitCandidate(s_candidateIndex);
@@ -302,7 +302,7 @@ bool Keyboard_HandleInput(u32 kDown, u32 kHeld)
         {
             if (g_app.kbCursor < (int)strlen(g_app.kbBuffer)) g_app.kbCursor++;
         }
-        // A键：多行模式下换行，单行模式下确定
+        // A button: newline in multiline mode, confirm in single-line mode
         if (kDown & KEY_A)
         {
             if (s_multiline)
@@ -315,10 +315,10 @@ bool Keyboard_HandleInput(u32 kDown, u32 kHeld)
         }
     }
 
-    // START：确认关闭
+    // START: confirm and close
     if (kDown & KEY_START)
     {
-        // 如果有未提交的拼音，先提交第一个候选词
+        // If there's uncommitted pinyin, commit the first candidate first
         if (pinyinActive)
         {
             CommitCandidate(0);
@@ -327,7 +327,7 @@ bool Keyboard_HandleInput(u32 kDown, u32 kHeld)
         return true;
     }
 
-    // SELECT：取消关闭
+    // SELECT: cancel and close
     if (kDown & KEY_SELECT)
     {
         g_app.keyboardActive = false;
@@ -337,7 +337,7 @@ bool Keyboard_HandleInput(u32 kDown, u32 kHeld)
     return false;
 }
 
-// ========== 触摸处理 ==========
+// ========== Touch handling ==========
 bool Keyboard_HandleTouch(touchPosition* touch)
 {
     if (!g_app.keyboardActive) return false;
@@ -347,11 +347,11 @@ bool Keyboard_HandleTouch(touchPosition* touch)
 
     bool pinyinActive = (g_app.kbMode == KB_PINYIN && s_pinyin && ime_active(s_pinyin));
 
-    // 候选词栏点击（拼音模式下）
+    // Tap on the candidate bar (in pinyin mode)
     if (pinyinActive && ty >= KB_CAND_Y && ty < KB_CAND_Y + KB_CAND_H)
     {
         int count = ime_candidate_count(s_pinyin);
-        // 每个候选词宽度约40px，从x=8开始
+        // Each candidate is about 40px wide, starting at x=8
         for (int i = 0; i < count && i < 7; i++)
         {
             int cx = 8 + i * 44;
@@ -382,7 +382,7 @@ bool Keyboard_HandleTouch(touchPosition* touch)
                 char c = keys[col];
                 if (g_app.kbMode == KB_PINYIN && s_pinyin)
                 {
-                    // 拼音模式：输入拼音字母
+                    // Pinyin mode: input a pinyin letter
                     ime_input(s_pinyin, c);
                     s_candidateIndex = 0;
                     s_candidatePage = 0;
@@ -396,7 +396,7 @@ bool Keyboard_HandleTouch(touchPosition* touch)
         }
     }
 
-    // 删除键
+    // Delete key
     if (Hit(KB_DEL_X, KB_Y(KB_ROW3_Y), KB_DEL_W, KB_KEY_H, tx, ty))
     {
         if (pinyinActive)
@@ -411,7 +411,7 @@ bool Keyboard_HandleTouch(touchPosition* touch)
         return false;
     }
 
-    // 大小写/中英文切换键
+    // Case / Chinese-English toggle key
     if (Hit(KB_BTN_LANG_X, KB_Y(KB_ACTION_Y), KB_BTN_LANG_W, KB_ACTION_H, tx, ty))
     {
         if (g_app.kbMode == KB_LOWER) g_app.kbMode = KB_UPPER;
@@ -423,7 +423,7 @@ bool Keyboard_HandleTouch(touchPosition* touch)
         return false;
     }
 
-    // 符号切换
+    // Symbol toggle
     if (Hit(KB_BTN_SYM_X, KB_Y(KB_ACTION_Y), KB_BTN_SYM_W, KB_ACTION_H, tx, ty))
     {
         g_app.kbMode = (g_app.kbMode == KB_SYMBOL) ? KB_LOWER : KB_SYMBOL;
@@ -432,12 +432,12 @@ bool Keyboard_HandleTouch(touchPosition* touch)
         return false;
     }
 
-    // 空格
+    // Space
     if (Hit(KB_BTN_SPACE_X, KB_Y(KB_ACTION_Y), KB_BTN_SPACE_W, KB_ACTION_H, tx, ty))
     {
         if (pinyinActive)
         {
-            // 空格提交第一个候选词
+            // Space commits the first candidate
             CommitCandidate(0);
         }
         else
@@ -447,14 +447,14 @@ bool Keyboard_HandleTouch(touchPosition* touch)
         return false;
     }
 
-    // 取消
+    // Cancel
     if (Hit(KB_BTN_CANCEL_X, KB_Y(KB_ACTION_Y), KB_BTN_CANCEL_W, KB_ACTION_H, tx, ty))
     {
         g_app.keyboardActive = false;
         return true;
     }
 
-    // 确定
+    // OK
     if (Hit(KB_BTN_OK_X, KB_Y(KB_ACTION_Y), KB_BTN_OK_W, KB_ACTION_H, tx, ty))
     {
         if (pinyinActive)
@@ -468,20 +468,20 @@ bool Keyboard_HandleTouch(touchPosition* touch)
     return false;
 }
 
-// ========== 绘制候选词栏 ==========
+// ========== Draw the candidate bar ==========
 static void DrawCandidates(void)
 {
     if (!s_pinyin || !ime_active(s_pinyin)) return;
 
-    // 背景
+    // Background
     UI_DrawRect(0, KB_CAND_Y, 320, KB_CAND_H, C2D_Color32(0xF5, 0xEE, 0xD8, 0xFF));
     UI_DrawRect(0, KB_CAND_Y + KB_CAND_H - 1, 320, 1, COLOR_BORDER_GRAY);
 
-    // 显示当前拼音
+    // Show the current pinyin
     const char* py = ime_buffer(s_pinyin);
     UI_DrawText(8, 8, 0.45f, COLOR_BLUE, py);
 
-    // 显示候选词
+    // Show the candidates
     int count = ime_candidate_count(s_pinyin);
     int startX = 8 + (int)strlen(py) * 8 + 8;
     for (int i = 0; i < count && i < 7; i++)
@@ -491,31 +491,31 @@ static void DrawCandidates(void)
         int cx = startX + i * 40;
         if (cx > 300) break;
 
-        // 选中高亮
+        // Selection highlight
         if (i == s_candidateIndex)
         {
             UI_DrawRoundRectR(cx - 2, 4, 36, 24, 4, COLOR_SELECTED_BG, COLOR_BLUE);
         }
 
-        // 数字标号
+        // Number label
         char num[4];
         snprintf(num, sizeof(num), "%d.", i + 1);
         UI_DrawText(cx, 8, 0.35f, COLOR_TEXT_SECONDARY, num);
-        // 候选词
+        // Candidate
         UI_DrawText(cx + 12, 6, 0.5f, COLOR_TEXT_PRIMARY, cand);
     }
 }
 
-// ========== 绘制 ==========
-// 绘制多行文本到输入区（按\n分行，自动换行）
+// ========== Drawing ==========
+// Draw multiline text into the input area (splits on \n, auto-wraps)
 static void DrawMultilineInput(void)
 {
     int inputH = KB_INPUT_H_ACTUAL();
-    int lineH = 16; // 每行高度
+    int lineH = 16; // Height per line
     int maxLines = (inputH - 6) / lineH;
     if (maxLines < 1) maxLines = 1;
 
-    // 找到光标所在行
+    // Find the line the cursor is on
     int lineCount = 1;
     int cursorLine = 0;
     int lineStart[64];
@@ -531,12 +531,12 @@ static void DrawMultilineInput(void)
         }
     }
 
-    // 计算滚动偏移（让光标所在行可见）
+    // Compute the scroll offset (to keep the cursor's line visible)
     int scrollLine = 0;
     if (cursorLine >= maxLines)
         scrollLine = cursorLine - maxLines + 1;
 
-    // 绘制可见行
+    // Draw the visible lines
     int drawY = KB_INPUT_Y + 4;
     for (int i = scrollLine; i < lineCount && i < scrollLine + maxLines; i++)
     {
@@ -552,7 +552,7 @@ static void DrawMultilineInput(void)
         }
 
         int len = end - start;
-        if (len > 38) len = 38; // 每行最多38字符
+        if (len > 38) len = 38; // Max 38 characters per line
 
         char lineBuf[40];
         if (len > 0)
@@ -567,7 +567,7 @@ static void DrawMultilineInput(void)
 
         UI_DrawText(10, drawY, 0.45f, COLOR_TEXT_PRIMARY, lineBuf);
 
-        // 如果光标在这一行，绘制光标
+        // If the cursor is on this line, draw it
         if (i == cursorLine)
         {
             int cursorPos = g_app.kbCursor - start;
@@ -583,27 +583,27 @@ void Keyboard_Draw(void)
 {
     if (!g_app.keyboardActive) return;
 
-    // 背景
+    // Background
     C2D_TargetClear(botTarget, COLOR_PAGE_BG);
     C2D_SceneBegin(botTarget);
 
     int inputH = KB_INPUT_H_ACTUAL();
 
-    // 候选词栏（拼音模式下）
+    // Candidate bar (in pinyin mode)
     if (g_app.kbMode == KB_PINYIN)
     {
         DrawCandidates();
     }
     else
     {
-        // 普通模式顶部标题栏
+        // Normal mode top title bar
         UI_DrawRect(0, 0, 320, 32, C2D_Color32(0xF5, 0xEE, 0xD8, 0xFF));
         UI_DrawRect(0, 31, 320, 1, COLOR_BORDER_GRAY);
 
         const char* title;
-        if (g_app.kbIsPassword) title = "密码";
-        else if (s_multiline) title = "正文";
-        else title = "输入";
+        if (g_app.kbIsPassword) title = "Password";
+        else if (s_multiline) title = "Body";
+        else title = "Input";
         UI_DrawText(8, 8, 0.5f, COLOR_TEXT_SECONDARY, title);
 
         char countBuf[24];
@@ -612,12 +612,12 @@ void Keyboard_Draw(void)
         UI_DrawText(260, 8, 0.45f, COLOR_TEXT_SECONDARY, countBuf);
     }
 
-    // 输入显示区
+    // Input display area
     UI_DrawRoundRectR(4, KB_INPUT_Y, 312, inputH, 5, COLOR_WHITE, COLOR_BORDER_GRAY);
 
     if (s_multiline)
     {
-        // 多行模式
+        // Multiline mode
         DrawMultilineInput();
     }
     else if (g_app.kbIsPassword)
@@ -654,10 +654,10 @@ void Keyboard_Draw(void)
         UI_DrawRect(10 + drawCursor * 8, KB_INPUT_Y + 5, 1, 18, COLOR_BLUE);
     }
 
-    // 三行按键（使用动态Y）
+    // Three rows of keys (using the dynamic Y)
     const char* const* layout = GetCurrentLayout();
     bool isSymbol = (g_app.kbMode == KB_SYMBOL);
-    // 符号模式：三行都不缩进，第三行9键紧凑排列（步长30）给删除键留位置
+    // Symbol mode: no row indents, third row's 9 keys packed tightly (step 30) to leave room for the delete key
     float rowXs[] = {4, isSymbol ? 4.0f : 19.0f, isSymbol ? 0.0f : 50.0f};
     float rowSteps[] = {KB_KEY_STEP, KB_KEY_STEP, isSymbol ? 30.0f : (float)KB_KEY_STEP};
     float rowYs[] = {KB_Y(KB_ROW1_Y), KB_Y(KB_ROW2_Y), KB_Y(KB_ROW3_Y)};
@@ -674,14 +674,14 @@ void Keyboard_Draw(void)
         }
     }
 
-    // 删除键
-    DrawKey(KB_DEL_X, KB_Y(KB_ROW3_Y), KB_DEL_W, KB_KEY_H, "删除", false, true);
+    // Delete key
+    DrawKey(KB_DEL_X, KB_Y(KB_ROW3_Y), KB_DEL_W, KB_KEY_H, "Del", false, true);
 
-    // 底部功能键
+    // Bottom function keys
     const char* langLabel;
     if (g_app.kbMode == KB_LOWER) langLabel = "abc";
     else if (g_app.kbMode == KB_UPPER) langLabel = "ABC";
-    else if (g_app.kbMode == KB_PINYIN) langLabel = "中文";
+    else if (g_app.kbMode == KB_PINYIN) langLabel = "CN";
     else langLabel = "abc";
 
     int actionY = KB_Y(KB_ACTION_Y);
@@ -689,17 +689,17 @@ void Keyboard_Draw(void)
             g_app.kbMode == KB_PINYIN, true);
     DrawKey(KB_BTN_SYM_X, actionY, KB_BTN_SYM_W, KB_ACTION_H,
             g_app.kbMode == KB_SYMBOL ? "abc" : "123", false, true);
-    DrawKey(KB_BTN_SPACE_X, actionY, KB_BTN_SPACE_W, KB_ACTION_H, "空格", false, true);
-    DrawKey(KB_BTN_CANCEL_X, actionY, KB_BTN_CANCEL_W, KB_ACTION_H, "取消", false, true);
-    DrawKey(KB_BTN_OK_X, actionY, KB_BTN_OK_W, KB_ACTION_H, "确定", true, false);
+    DrawKey(KB_BTN_SPACE_X, actionY, KB_BTN_SPACE_W, KB_ACTION_H, "Space", false, true);
+    DrawKey(KB_BTN_CANCEL_X, actionY, KB_BTN_CANCEL_W, KB_ACTION_H, "Cancel", false, true);
+    DrawKey(KB_BTN_OK_X, actionY, KB_BTN_OK_W, KB_ACTION_H, "OK", true, false);
 
-    // 底部提示
+    // Bottom hint
     const char* hint;
     if (s_multiline)
-        hint = "Y切换 X清空 B退格 A换行 START确定";
+        hint = "Y:Switch X:Clear B:Back A:Newline START:OK";
     else if (g_app.kbMode == KB_PINYIN)
-        hint = "Y切换 X清空 左右选词 A确认 空格选词";
+        hint = "Y:Switch X:Clear <-> Select A:OK Space:Select";
     else
-        hint = "Y切换 X清空 B退格 START确定";
+        hint = "Y:Switch X:Clear B:Back START:OK";
     UI_DrawText(8, actionY + KB_ACTION_H + 3, 0.35f, COLOR_TEXT_SECONDARY, hint);
 }
