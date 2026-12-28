@@ -1,5 +1,5 @@
-// html_render.c - 轻量级HTML富文本解析与渲染
-// 状态机+样式栈，流式排版，适配3DS上屏400px宽度
+// html_render.c - Lightweight HTML rich-text parsing and rendering
+// State machine + style stack, streaming layout, fits the 3DS top screen's 400px width
 #include "html_render.h"
 #include "ui.h"
 #include <citro2d.h>
@@ -8,16 +8,16 @@
 #include <ctype.h>
 #include <stdio.h>
 
-// ========== 配置 ==========
+// ========== Config ==========
 #define MAX_LINES 512
 #define MAX_SPANS 10
 #define MAX_TAG_DEPTH 20
 #define SPAN_TEXT_LEN 128
 #define MAX_LIST_DEPTH 8
 
-// ========== 数据结构 ==========
+// ========== Data structures ==========
 
-// 文本片段（一行内的一段带样式文字）
+// Text span (a styled piece of text within a line)
 typedef struct {
     char text[SPAN_TEXT_LEN];
     u32 color;
@@ -26,28 +26,28 @@ typedef struct {
     u8 bold;
 } Span;
 
-// 图片类型（统一用文本占位，不下载图片）
+// Image type (always shown as a text placeholder, images are never downloaded)
 enum {
-    IMG_PLACEHOLDER = 0,  // [图片]（CID内嵌图片）
-    IMG_EXTERNAL          // [外部网络图片]
+    IMG_PLACEHOLDER = 0,  // [Image] (CID inline image)
+    IMG_EXTERNAL          // [External image]
 };
 
-// 渲染行
+// Render line
 typedef struct {
     Span spans[MAX_SPANS];
     int spanCount;
     u8 align;       // HtmlAlign
-    int indent;     // 左边距像素
-    u8 isHR;        // 水平分割线
-    u8 isImage;     // 图片占位
-    u8 imgType;     // 图片类型
-    char imgCid[128]; // CID标识符
-    int imgWidth;   // 图片宽度
-    int imgHeight;  // 图片高度
-    float spacing;  // 段后额外间距
+    int indent;     // Left margin in pixels
+    u8 isHR;        // Horizontal rule
+    u8 isImage;     // Image placeholder
+    u8 imgType;     // Image type
+    char imgCid[128]; // CID identifier
+    int imgWidth;   // Image width
+    int imgHeight;  // Image height
+    float spacing;  // Extra spacing after the paragraph
 } RenderLine;
 
-// 样式栈帧
+// Style stack frame
 typedef struct {
     u32 color;
     float scale;
@@ -57,24 +57,24 @@ typedef struct {
     int indent;
 } StyleFrame;
 
-// ========== 全局状态 ==========
+// ========== Global state ==========
 static RenderLine g_lines[MAX_LINES];
 static int g_lineCount = 0;
-static int g_curLine = 0;       // 当前正在构建的行
+static int g_curLine = 0;       // Line currently being built
 static StyleFrame g_styleStack[MAX_TAG_DEPTH];
 static int g_styleDepth = 0;
 static int g_listDepth = 0;
-static int g_listCounters[MAX_LIST_DEPTH]; // ol序号
+static int g_listCounters[MAX_LIST_DEPTH]; // ol item number
 static u8 g_listOrdered[MAX_LIST_DEPTH];   // 1=ol, 0=ul
 static float g_baseScale = 0.45f;
 static int g_maxWidth = 368;
-static bool g_skipContent = false;  // 跳过script/style内容
+static bool g_skipContent = false;  // Skip script/style content
 
 static int g_skipDepth = 0;
 
-// ========== 辅助函数 ==========
+// ========== Helper functions ==========
 
-// 当前样式
+// Current style
 static StyleFrame* cur_style(void) {
     if (g_styleDepth > 0) return &g_styleStack[g_styleDepth - 1];
     static StyleFrame def = { HTML_COLOR_BLACK, 0.45f, 0, 0, HTML_ALIGN_LEFT, 0 };
@@ -100,7 +100,7 @@ static void pop_style(void) {
     if (g_styleDepth > 0) g_styleDepth--;
 }
 
-// 颜色解析：支持 #RGB #RRGGBB rgb(r,g,b) 和命名颜色
+// Color parsing: supports #RGB #RRGGBB rgb(r,g,b) and named colors
 static u32 parse_color(const char* str) {
     if (!str || !*str) return HTML_COLOR_BLACK;
     while (*str == ' ') str++;
@@ -129,7 +129,7 @@ static u32 parse_color(const char* str) {
         }
     }
 
-    // 命名颜色
+    // Named colors
     if (strncasecmp(str, "red", 3) == 0) return 0xFFFF0000;
     if (strncasecmp(str, "blue", 4) == 0) return 0xFF0000FF;
     if (strncasecmp(str, "green", 5) == 0) return 0xFF008000;
@@ -142,7 +142,7 @@ static u32 parse_color(const char* str) {
     return HTML_COLOR_BLACK;
 }
 
-// 从style属性中提取color值
+// Extract the color value from a style attribute
 static const char* extract_style_color(const char* style) {
     const char* p = strstr(style, "color:");
     if (!p) p = strstr(style, "color :");
@@ -157,7 +157,7 @@ static const char* extract_style_color(const char* style) {
     return NULL;
 }
 
-// 从style属性中提取text-align值
+// Extract the text-align value from a style attribute
 static int extract_style_align(const char* style) {
     const char* p = strstr(style, "text-align");
     if (!p) return -1;
@@ -171,13 +171,13 @@ static int extract_style_align(const char* style) {
     return -1;
 }
 
-// HTML实体解码，返回解码后字符，p前进到实体末尾
+// Decode an HTML entity, return the decoded character, advance p past the entity
 static u32 decode_entity(const char** p) {
     const char* s = *p;
     if (*s != '&') return 0;
     s++;
 
-    // &#数字;
+    // &#number;
     if (*s == '#') {
         s++;
         int num = 0;
@@ -199,7 +199,7 @@ static u32 decode_entity(const char** p) {
         return num;
     }
 
-    // 命名实体
+    // Named entities
     struct { const char* name; u32 ch; } entities[] = {
         {"amp;", '&'}, {"lt;", '<'}, {"gt;", '>'}, {"quot;", '"'},
         {"nbsp;", ' '}, {"apos;", '\''}, {"copy;", 0xA9}, {"reg;", 0xAE},
@@ -214,22 +214,22 @@ static u32 decode_entity(const char** p) {
         }
     }
 
-    // 未知实体，原样返回
+    // Unknown entity, return as-is
     *p = s;
     return '&';
 }
 
-// ========== 行管理 ==========
+// ========== Line management ==========
 
 static void new_line(void) {
     if (g_curLine >= MAX_LINES - 1) return;
-    // 如果当前行有内容，提交
+    // If the current line has content, commit it
     if (g_lines[g_curLine].spanCount > 0 || g_lines[g_curLine].isHR ||
         g_lines[g_curLine].isImage) {
         g_curLine++;
     }
     g_lineCount = g_curLine + 1;
-    // 初始化新行
+    // Initialize the new line
     memset(&g_lines[g_curLine], 0, sizeof(RenderLine));
     StyleFrame* st = cur_style();
     g_lines[g_curLine].align = st->align;
@@ -247,18 +247,18 @@ static void ensure_line(void) {
     }
 }
 
-// 添加span到当前行，处理自动换行
+// Add a span to the current line, handling line wrapping
 static void add_span(const char* text, const char* textEnd, u32 color,
                      float scale, u8 underline, u8 bold)
 {
     if (!text || text >= textEnd) return;
 
-    // 浅色文字（白色等）在米黄背景上看不清，替换为深灰色 #555555
+    // Light-colored text (e.g. white) is hard to read on the cream background, swap for dark gray #555555
     {
         u8 cr = color & 0xFF;
         u8 cg = (color >> 8) & 0xFF;
         u8 cb = (color >> 16) & 0xFF;
-        // 相对亮度（0-255），超过170视为太浅
+        // Relative luminance (0-255); above 170 is considered too light
         float lum = 0.299f * cr + 0.587f * cg + 0.114f * cb;
         if (lum > 170.0f)
             color = C2D_Color32(0x55, 0x55, 0x55, 0xFF);
@@ -267,15 +267,18 @@ static void add_span(const char* text, const char* textEnd, u32 color,
     ensure_line();
 
     const char* p = text;
-    // 一个文本节点可能远大于 127 字节（如连续中文长段落）。
-    // 必须按 ≤SPAN_TEXT_LEN-1 字节、且在完整 UTF-8 字符边界处分块循环追加，
-    // 绝不能在 127 字节处停下后丢弃剩余文字（旧版本长段落会被截断）。
+    // A single text node can be much larger than 127 bytes (e.g. a long run of
+    // continuous CJK text). It must be chunked in a loop at <=SPAN_TEXT_LEN-1 byte
+    // boundaries that fall on complete UTF-8 character boundaries, and must never
+    // stop at byte 127 and discard the remaining text (older versions truncated
+    // long paragraphs).
     while (p < textEnd)
     {
         ensure_line();
         RenderLine* line = &g_lines[g_curLine];
 
-        // 当前行为空时，跳过纯空白块（块级标签间的换行/缩进），避免多余空行
+        // If the current line is empty, skip pure-whitespace chunks (newlines/indentation
+        // between block-level tags) to avoid extra blank lines
         if (line->spanCount == 0 && !line->isHR && !line->isImage)
         {
             bool allSpace = true;
@@ -287,7 +290,7 @@ static void add_span(const char* text, const char* textEnd, u32 color,
             if (allSpace) return;
         }
 
-        // 构建一个分块 spanBuf（UTF-8 边界安全，实体整体解码）
+        // Build one chunk into spanBuf (UTF-8 boundary safe, entities decoded as a whole)
         char spanBuf[SPAN_TEXT_LEN];
         int len = 0;
         while (p < textEnd && len < SPAN_TEXT_LEN - 1) {
@@ -320,7 +323,8 @@ static void add_span(const char* text, const char* textEnd, u32 color,
                 spanBuf[len++] = ' ';
                 p++;
             } else {
-                // 完整 UTF-8 字符：放不下整块就留给下一分块，绝不拆开汉字
+                // Complete UTF-8 character: if it doesn't fit, leave it for the next
+                // chunk — never split a CJK character in half
                 int cb = 1;
                 unsigned char c0 = (unsigned char)*p;
                 if      ((c0 & 0xE0) == 0xC0) cb = 2;
@@ -334,13 +338,15 @@ static void add_span(const char* text, const char* textEnd, u32 color,
         }
         spanBuf[len] = 0;
         if (len == 0) {
-            // 理论上不会到达；强制推进防止死循环
+            // Should not happen in theory; force progress to prevent an infinite loop
             if (p < textEnd) p++; else break;
             continue;
         }
 
-        // 逐字符把本分块填入当前行。当前行可能已留有上一分块的内容，
-        // 必须先把当前行填满再换行，否则会出现"整行/半行"交替的稀疏排版。
+        // Fill this chunk into the current line character by character. The current
+        // line may already hold content from a previous chunk, so it must be filled
+        // up before wrapping, otherwise lines would alternate between "full" and
+        // "half-full" in a sparse layout.
         float existW = 0;
         for (int si = 0; si < line->spanCount; si++)
             existW += UI_MeasureText(line->spans[si].scale, line->spans[si].text);
@@ -351,7 +357,7 @@ static void add_span(const char* text, const char* textEnd, u32 color,
         int lastSpace = -1;
         int ii = 0;
 
-        // 把 run[0..ri) 作为一个 span 追加到当前行，并累计宽度
+        // Append run[0..ri) as a span to the current line, and accumulate width
         #define EMIT_RUN() do { \
             if (ri > 0 && line->spanCount < MAX_SPANS) { \
                 run[ri] = 0; \
@@ -373,7 +379,7 @@ static void add_span(const char* text, const char* textEnd, u32 color,
             else if ((c0 & 0xF8) == 0xF0) cb = 4;
             if (ii + cb > len) cb = len - ii;
 
-            // 试把当前字符加入 run
+            // Try adding the current character to run
             for (int b = 0; b < cb; b++) run[ri + b] = spanBuf[ii + b];
             int newRi = ri + cb;
             run[newRi] = 0;
@@ -381,13 +387,15 @@ static void add_span(const char* text, const char* textEnd, u32 color,
 
             if (existW + runW > availW && (ri > 0 || existW > 0))
             {
-                // 当前行放不下：先输出能放下的部分
+                // Doesn't fit on the current line: emit the part that does fit first
                 int cut = ri;
                 int carryStart = ri;
                 if (lastSpace > 0) { cut = lastSpace; carryStart = lastSpace; }
 
-                // 关键：先把放不下的尾部（含当前字符）拷出，
-                // 不能先 run[cut]=0，否则会覆盖尾部首字节，使带到新行的内容变空串丢字。
+                // Important: copy out the overflowing tail (including the current
+                // character) first — don't set run[cut]=0 first, or it would
+                // overwrite the tail's first byte and the carried-over text would
+                // become an empty string and lose characters.
                 char tail[SPAN_TEXT_LEN];
                 int carryLen = newRi - carryStart;
                 memcpy(tail, run + carryStart, carryLen);
@@ -400,7 +408,7 @@ static void add_span(const char* text, const char* textEnd, u32 color,
                 line = &g_lines[g_curLine];
                 existW = 0;
 
-                // 尾部整体带到新行行首，并去掉行首空格
+                // Carry the whole tail to the start of the new line, stripping leading spaces
                 int sk = 0;
                 while (sk < carryLen && tail[sk] == ' ') sk++;
                 carryLen -= sk;
@@ -430,7 +438,7 @@ static void add_span(const char* text, const char* textEnd, u32 color,
     }
 }
 
-// 添加分割线行
+// Add a horizontal-rule line
 static void add_hr_line(void) {
     new_line();
     ensure_line();
@@ -438,7 +446,7 @@ static void add_hr_line(void) {
     new_line();
 }
 
-// 添加图片行（统一用文本占位，不下载图片）
+// Add an image line (always shown as a text placeholder, images are never downloaded)
 static void add_image_line(const char* src) {
     new_line();
     ensure_line();
@@ -450,19 +458,19 @@ static void add_image_line(const char* src) {
     line->imgCid[0] = 0;
 
     if (src && src[0]) {
-        // 外部网络图片（http/https开头）显示不同占位文本
+        // External web images (starting with http/https) show a different placeholder text
         if (strncasecmp(src, "http://", 7) == 0 ||
             strncasecmp(src, "https://", 8) == 0) {
             line->imgType = IMG_EXTERNAL;
         }
-        // CID内嵌图片和其他情况统一显示[图片]
+        // CID inline images and other cases all show [Image]
     }
     new_line();
 }
 
-// ========== 标签解析 ==========
+// ========== Tag parsing ==========
 
-// 从标签中提取属性值（如 href="..."），返回值存入buf
+// Extract an attribute value from a tag (e.g. href="..."), store it in buf
 static void get_attr(const char* tag, const char* attrName, char* buf, int bufSize) {
     const char* p = strstr(tag, attrName);
     if (!p) { buf[0] = 0; return; }
@@ -482,11 +490,11 @@ static void get_attr(const char* tag, const char* attrName, char* buf, int bufSi
     buf[i] = 0;
 }
 
-// 解析开始标签
+// Parse an opening tag
 static void handle_open_tag(const char* tag, int tagLen) {
     char tagName[32];
     int i = 0;
-    // 跳过标签名前的空白
+    // Skip whitespace before the tag name
     const char* p = tag;
     while (*p == ' ') p++;
     while (*p && *p != ' ' && *p != '/' && *p != '>' && i < 31) {
@@ -494,7 +502,7 @@ static void handle_open_tag(const char* tag, int tagLen) {
     }
     tagName[i] = 0;
 
-    // 跳过script/style/head内容
+    // Skip script/style/head content
     if (strcmp(tagName, "script") == 0 || strcmp(tagName, "style") == 0 ||
         strcmp(tagName, "head") == 0) {
         g_skipContent = true;
@@ -502,7 +510,7 @@ static void handle_open_tag(const char* tag, int tagLen) {
         return;
     }
 
-    // 自闭合标签
+    // Self-closing tag
     bool selfClose = (tag[tagLen - 1] == '/');
 
     if (strcmp(tagName, "br") == 0) {
@@ -520,7 +528,7 @@ static void handle_open_tag(const char* tag, int tagLen) {
         return;
     }
 
-    // 段落类标签
+    // Paragraph-type tags
     if (strcmp(tagName, "p") == 0 || strcmp(tagName, "div") == 0 ||
         strcmp(tagName, "blockquote") == 0 || strcmp(tagName, "pre") == 0 ||
         strcmp(tagName, "table") == 0 || strcmp(tagName, "tr") == 0) {
@@ -530,12 +538,12 @@ static void handle_open_tag(const char* tag, int tagLen) {
             cur_style()->indent += 20;
             cur_style()->color = HTML_COLOR_GRAY;
         }
-        // 解析align属性
+        // Parse the align attribute
         char alignVal[32];
         get_attr(tag, "align", alignVal, sizeof(alignVal));
         if (strcasecmp(alignVal, "center") == 0) cur_style()->align = HTML_ALIGN_CENTER;
         else if (strcasecmp(alignVal, "right") == 0) cur_style()->align = HTML_ALIGN_RIGHT;
-        // 解析style中的text-align
+        // Parse text-align from the style attribute
         char styleVal[256];
         get_attr(tag, "style", styleVal, sizeof(styleVal));
         if (styleVal[0]) {
@@ -547,7 +555,7 @@ static void handle_open_tag(const char* tag, int tagLen) {
         return;
     }
 
-    // 标题
+    // Headings
     if (strlen(tagName) == 2 && tagName[0] == 'h' && tagName[1] >= '1' && tagName[1] <= '3') {
         new_line();
         push_style();
@@ -564,34 +572,34 @@ static void handle_open_tag(const char* tag, int tagLen) {
         return;
     }
 
-    // 加粗
+    // Bold
     if (strcmp(tagName, "b") == 0 || strcmp(tagName, "strong") == 0) {
         push_style();
         cur_style()->bold = 1;
         return;
     }
 
-    // 斜体（3DS不支持，仅入栈保持嵌套平衡）
+    // Italic (not supported on 3DS, only pushed to keep nesting balanced)
     if (strcmp(tagName, "i") == 0 || strcmp(tagName, "em") == 0) {
         push_style();
         return;
     }
 
-    // 下划线
+    // Underline
     if (strcmp(tagName, "u") == 0 || strcmp(tagName, "ins") == 0) {
         push_style();
         cur_style()->underline = 1;
         return;
     }
 
-    // 删除线（不支持，入栈）
+    // Strikethrough (not supported, pushed to keep nesting balanced)
     if (strcmp(tagName, "s") == 0 || strcmp(tagName, "strike") == 0 ||
         strcmp(tagName, "del") == 0) {
         push_style();
         return;
     }
 
-    // 链接
+    // Links
     if (strcmp(tagName, "a") == 0) {
         push_style();
         cur_style()->color = HTML_COLOR_LINK;
@@ -599,7 +607,7 @@ static void handle_open_tag(const char* tag, int tagLen) {
         return;
     }
 
-    // font标签
+    // font tag
     if (strcmp(tagName, "font") == 0) {
         push_style();
         char colorVal[32];
@@ -608,7 +616,7 @@ static void handle_open_tag(const char* tag, int tagLen) {
         return;
     }
 
-    // span标签
+    // span tag
     if (strcmp(tagName, "span") == 0) {
         push_style();
         char styleVal[256];
@@ -625,7 +633,7 @@ static void handle_open_tag(const char* tag, int tagLen) {
         return;
     }
 
-    // 列表
+    // Lists
     if (strcmp(tagName, "ul") == 0 || strcmp(tagName, "ol") == 0) {
         new_line();
         if (g_listDepth < MAX_LIST_DEPTH) {
@@ -640,7 +648,7 @@ static void handle_open_tag(const char* tag, int tagLen) {
 
     if (strcmp(tagName, "li") == 0) {
         new_line();
-        // 添加项目符号
+        // Add the bullet/number
         char bullet[16];
         if (g_listDepth > 0 && g_listOrdered[g_listDepth - 1]) {
             g_listCounters[g_listDepth - 1]++;
@@ -653,12 +661,12 @@ static void handle_open_tag(const char* tag, int tagLen) {
         return;
     }
 
-    // 其他标签：body, html, td, th, dd, dt, section, article, header, footer, nav等
-    // 入栈以保持嵌套平衡
+    // Other tags: body, html, td, th, dd, dt, section, article, header, footer, nav, etc.
+    // Push to keep nesting balanced
     push_style();
 }
 
-// 解析结束标签
+// Parse a closing tag
 static void handle_close_tag(const char* tag) {
     char tagName[32];
     int i = 0;
@@ -669,7 +677,7 @@ static void handle_close_tag(const char* tag) {
     }
     tagName[i] = 0;
 
-    // script/style/head结束
+    // End of script/style/head
     if (strcmp(tagName, "script") == 0 || strcmp(tagName, "style") == 0 ||
         strcmp(tagName, "head") == 0) {
         if (g_skipDepth > 0) g_skipDepth--;
@@ -716,19 +724,19 @@ static void handle_close_tag(const char* tag) {
         return;
     }
 
-    // br/hr/img是自闭合或无结束标签，忽略
+    // br/hr/img are self-closing or have no end tag, ignore
 }
 
-// ========== 公开接口 ==========
+// ========== Public interface ==========
 
 void HtmlRender_SetEmailContext(const char* email, unsigned int uid) {
     (void)email;
     (void)uid;
-    // 图片不再下载/缓存，无需加载映射表
+    // Images are no longer downloaded/cached, no mapping table to load
 }
 
 void HtmlRender_FreeTextures(void) {
-    // 无纹理缓存需要释放
+    // No texture cache to free
 }
 
 void HtmlRender_Clear(void) {
@@ -748,7 +756,7 @@ int HtmlRender_Parse(const char* html, int htmlLen, int maxWidth, float baseScal
     g_maxWidth = maxWidth;
     g_baseScale = baseScale;
 
-    // 初始化默认样式
+    // Initialize the default style
     g_styleStack[0].color = HTML_COLOR_BLACK;
     g_styleStack[0].scale = baseScale;
     g_styleStack[0].underline = 0;
@@ -762,11 +770,11 @@ int HtmlRender_Parse(const char* html, int htmlLen, int maxWidth, float baseScal
 
     while (p < end) {
         if (g_skipContent) {
-            // 寻找结束标签
+            // Look for the closing tag
             if (*p == '<') {
                 const char* close = p + 1;
                 if (*close == '/') {
-                    // 检查是否是script/style/head结束
+                    // Check whether this is the end of script/style/head
                     char tagBuf[32];
                     int ti = 0;
                     const char* tp = close + 1;
@@ -789,7 +797,7 @@ int HtmlRender_Parse(const char* html, int htmlLen, int maxWidth, float baseScal
         }
 
         if (*p == '<') {
-            // 解析标签
+            // Parse the tag
             const char* tagStart = p + 1;
             const char* tagEnd = strchr(p, '>');
             if (!tagEnd) break;
@@ -797,28 +805,28 @@ int HtmlRender_Parse(const char* html, int htmlLen, int maxWidth, float baseScal
 
             if (tagLen > 0) {
                 if (*tagStart == '/') {
-                    // 结束标签
+                    // Closing tag
                     handle_close_tag(tagStart + 1);
                 } else if (*tagStart == '!') {
-                    // 注释或DOCTYPE，跳过
+                    // Comment or DOCTYPE, skip
                 } else {
-                    // 开始标签
-                    // 处理自闭合
+                    // Opening tag
+                    // Handle self-closing
                     bool selfClose = (tagLen > 0 && tagStart[tagLen - 1] == '/');
                     handle_open_tag(tagStart, tagLen);
-                    // 自闭合标签需要弹出样式（如<br/>已在内部处理）
-                    // 对于其他自闭合标签（如<input/>），弹栈
+                    // Self-closing tags need their style popped (e.g. <br/> is already
+                    // handled internally); for other self-closing tags (e.g. <input/>), pop
                     if (selfClose && g_styleDepth > 1) {
-                        // 检查是否是我们已处理的自闭合标签
-                        // br/hr/img已在handle_open_tag中处理，不会push_style
-                        // 其他自闭合标签pop一次
-                        // 简单处理：不pop，因为大多数自闭合标签我们没push
+                        // Check whether this is a self-closing tag we already handled
+                        // br/hr/img are handled in handle_open_tag and don't push_style
+                        // Other self-closing tags would pop once
+                        // Simple handling: don't pop, since we don't push for most self-closing tags
                     }
                 }
             }
             p = tagEnd + 1;
         } else {
-            // 文本内容：收集到下一个'<'
+            // Text content: collect up to the next '<'
             const char* textStart = p;
             while (p < end && *p != '<') p++;
             if (p > textStart) {
@@ -828,7 +836,7 @@ int HtmlRender_Parse(const char* html, int htmlLen, int maxWidth, float baseScal
         }
     }
 
-    // 确保最后一行被计数
+    // Ensure the last line is counted
     if (g_lineCount == 0) g_lineCount = 1;
     return g_lineCount;
 }
@@ -849,7 +857,7 @@ void HtmlRender_Render(int startX, int startY, int maxWidth, int maxHeight,
         int x = startX + line->indent;
 
         if (line->isHR) {
-            // 水平分割线
+            // Horizontal rule
             int hrW = maxWidth - line->indent - 20;
             C2D_DrawRectSolid(x + 10, y + lineHeight / 2, 0.5f, hrW, 1,
                               C2D_Color32(0xBD, 0xBD, 0xBD, 0xFF));
@@ -858,8 +866,8 @@ void HtmlRender_Render(int startX, int startY, int maxWidth, int maxHeight,
         }
 
         if (line->isImage) {
-            // 图片统一用文本占位，不下载不渲染
-            const char* txt = (line->imgType == IMG_EXTERNAL) ? "[外部网络图片]" : "[图片]";
+            // Images are always shown as a text placeholder, never downloaded or rendered
+            const char* txt = (line->imgType == IMG_EXTERNAL) ? "[External image]" : "[Image]";
             float pw = UI_MeasureText(0.45f, txt);
             int px = x + (maxWidth - line->indent - (int)pw) / 2;
             UI_DrawText(px, y + 2, 0.45f, HTML_COLOR_GRAY, txt);
@@ -868,12 +876,12 @@ void HtmlRender_Render(int startX, int startY, int maxWidth, int maxHeight,
         }
 
         if (line->spanCount == 0) {
-            // 空行
+            // Blank line
             y += (int)lineHeight;
             continue;
         }
 
-        // 计算整行总宽度（用于对齐）
+        // Compute the total line width (for alignment)
         float totalW = 0;
         for (int s = 0; s < line->spanCount; s++) {
             totalW += UI_MeasureText(line->spans[s].scale, line->spans[s].text);
@@ -886,13 +894,13 @@ void HtmlRender_Render(int startX, int startY, int maxWidth, int maxHeight,
             drawX = x + (int)(maxWidth - line->indent - totalW);
         }
 
-        // 绘制每个span
+        // Draw each span
         for (int s = 0; s < line->spanCount; s++) {
             Span* sp = &line->spans[s];
             float sx = (float)drawX;
             float sy = (float)y;
 
-            // 加粗模拟：多次偏移绘制
+            // Bold simulation: draw multiple offset passes
             if (sp->bold) {
                 UI_DrawTextDepth(sx, sy, 0.5f, sp->scale, sp->color, sp->text);
                 UI_DrawTextDepth(sx + 0.5f, sy, 0.5f, sp->scale, sp->color, sp->text);
@@ -900,7 +908,7 @@ void HtmlRender_Render(int startX, int startY, int maxWidth, int maxHeight,
                 UI_DrawTextDepth(sx, sy, 0.5f, sp->scale, sp->color, sp->text);
             }
 
-            // 下划线
+            // Underline
             if (sp->underline) {
                 float w = UI_MeasureText(sp->scale, sp->text);
                 C2D_DrawRectSolid(sx, sy + sp->scale * 24.0f - 2, 0.5f,
